@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kasus-Leseverstehen für SuS</title>
+<style>
+body { font-family: sans-serif; padding: 20px; }
+#instructions { font-size: 1.1em; margin-bottom: 20px; }
+#itemContainer { margin: 20px 0; font-size: 1.2em; }
+button { margin: 5px; padding: 15px 25px; font-size: 18px; border-radius: 8px; }
+textarea { width: 100%; height: 60px; margin-top: 10px; font-size: 16px; border-radius: 6px; padding: 5px; }
+#recordingStatus { font-weight: bold; margin: 10px 0; font-size: 1em; }
+.spacer { margin-top: 15px; margin-bottom: 15px; }
+</style>
+</head>
+<body>
+
+<div id="instructions">
+<h3>Anleitung:</h3>
+<ol>
+<li>Erlaubt dem Browser den **Mikrofonzugriff**, damit eure Stimme aufgenommen werden kann.</li>
+<li>Drückt auf **Aufnahme starten**.</li>
+<li>Lest den Satz und die beiden Fortsetzungen laut vor.</li>
+<li>Diskutiert dann in der Gruppe, welche Fortsetzung **richtig** ist (nur eine ist korrekt).</li>
+<li>Wählt die richtige Alternative (a oder b).</li>
+<li>Am Ende klickt auf **Ergebnisse herunterladen!**, um eure Antworten und Aufnahmen zu sichern.</li>
+</ol>
+</div>
+
+<button id="startRecBtn">Aufnahme starten</button>
+
+<div class="spacer"></div>
+
+<p id="note"><strong>Hinweis:</strong> Nur eine der beiden Fortführungen des Satzes passt. Welche ist es?</p>
+
+<div id="itemContainer"></div>
+
+<button id="aBtn">a)</button>
+<button id="bBtn">b)</button>
+
+<p id="recordingStatus"></p>
+<textarea id="freitext" placeholder="Hier kurze Erklärung eingeben…"></textarea>
+<br>
+<button id="downloadBtn" style="display:none;">Ergebnisse herunterladen!</button>
+
+<script src="https://stuk.github.io/jszip/dist/jszip.js"></script>
+<script src="https://stuk.github.io/jszip/vendor/FileSaver.js"></script>
+
+<script>
+// === Items ===
+let items = [
+  { text: "Zeynep macht einen Ausflug …", optionA: "großen Spaß", optionB: "in den Zoo", correct: "b" },
+  { text: "Der Lehrer erzählt ein Witz …", optionA: "über den die Klasse lacht", optionB: "am Anfang der Stunde", correct: "b" }
+];
+
+let currentItem = 0;
+let results = [];
+let mediaRecorder;
+let audioChunks = [];
+
+const itemContainer = document.getElementById("itemContainer");
+const aBtn = document.getElementById("aBtn");
+const bBtn = document.getElementById("bBtn");
+const startRecBtn = document.getElementById("startRecBtn");
+const recordingStatus = document.getElementById("recordingStatus");
+const downloadBtn = document.getElementById("downloadBtn");
+const freitextField = document.getElementById("freitext");
+
+// === Audiofunktionen ===
+async function startRecording() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = [];
+    mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+    mediaRecorder.start();
+    recordingStatus.textContent = "Aufnahme läuft …";
+    startRecBtn.disabled = true;
+  } catch (err) {
+    alert("Bitte Mikrofonzugriff erlauben, sonst kann die Aufnahme nicht gestartet werden.");
+  }
+}
+
+function stopRecording() {
+  return new Promise(resolve => {
+    if (!mediaRecorder) {
+      resolve(null);
+      return;
+    }
+    mediaRecorder.onstop = () => {
+      const audioBlob = new Blob(audioChunks, { type: 'audio/mp3' });
+      resolve(audioBlob);
+    };
+    mediaRecorder.stop();
+    recordingStatus.textContent = "Aufnahme gestoppt.";
+    startRecBtn.disabled = false;
+  });
+}
+
+// === Item anzeigen ===
+function showItem() {
+  if(currentItem >= items.length){
+    itemContainer.innerHTML = "<strong>Alle Items erledigt!</strong>";
+    aBtn.style.display = "none";
+    bBtn.style.display = "none";
+    startRecBtn.style.display = "none";
+    freitextField.style.display = "none";
+    downloadBtn.style.display = "inline-block";
+    return;
+  }
+  let item = items[currentItem];
+  itemContainer.innerHTML = `<strong>${item.text}</strong><br class="spacer">a) ${item.optionA}<br>b) ${item.optionB}`;
+  freitextField.value = "";
+  recordingStatus.textContent = "";
+}
+
+// === Antwort bearbeiten ===
+async function handleAnswer(choice) {
+  let audioBlob = await stopRecording();
+
+  results.push({
+    item: items[currentItem].text,
+    choice: choice,
+    correct: items[currentItem].correct,
+    freitext: freitextField.value,
+    timestamp: new Date().toISOString(),
+    audio: audioBlob
+  });
+
+  currentItem++;
+  showItem();
+}
+
+aBtn.onclick = () => handleAnswer("a");
+bBtn.onclick = () => handleAnswer("b");
+startRecBtn.onclick = startRecording;
+
+// === Ergebnisse herunterladen ===
+downloadBtn.onclick = async () => {
+  let zip = new JSZip();
+  let csvContent = "Item,Choice,Correct,Freitext,Timestamp\n";
+
+  results.forEach((r,i) => {
+    csvContent += `"${r.item}","${r.choice}","${r.correct}","${r.freitext.replace(/"/g,'""')}","${r.timestamp}"\n`;
+    zip.file(`audio_${i+1}.mp3`, r.audio);
+  });
+
+  zip.file("antworten.csv", new Blob([csvContent], { type: "text/csv;charset=utf-8" }));
+
+  zip.generateAsync({type:"blob"}).then(content => {
+    saveAs(content, "ergebnisse_kasus.zip");
+  });
+};
+
+// Start
+showItem();
+</script>
+
+</body>
+</html>
